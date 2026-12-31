@@ -68,17 +68,31 @@ if "results" in st.session_state:
     for col, label in zip(st.columns(4), [engine.ADD, engine.CHECK, engine.DONE, engine.OUT]):
         col.metric(label, int(counts.get(label, 0)))
 
-    st.subheader("Review, edit and tick the rows to add")
+    st.subheader("Tracker rows")
     open_rows = [r for r in results if r["status"] in (engine.ADD, engine.CHECK)]
-    if open_rows:
+    def grid(rows, key):
         table = pd.DataFrame([{
             "Include": r["status"] == engine.ADD, **{k: str(v) for k, v in r["row"].items()},
             "Why": r["reason"], "Open rationale": r["link"],
             "Look up company": "https://www.google.com/search?q=" + urllib.parse.quote(
-                r["row"]["Issuer Name/Entity"] + " promoter group industry")} for r in open_rows])
-        edited = st.data_editor(table, hide_index=True, column_config={
+                r["row"]["Issuer Name/Entity"] + " promoter group industry")} for r in rows])
+        return st.data_editor(table, hide_index=True, key=key, column_config={
             "Open rationale": st.column_config.LinkColumn(display_text="open"),
             "Look up company": st.column_config.LinkColumn(display_text="search")})
+
+    if open_rows:
+        frames = []
+        confirmed = [r for r in open_rows if r["status"] == engine.ADD]
+        doubtful = [r for r in open_rows if r["status"] == engine.CHECK]
+        if confirmed:
+            frames.append(grid(confirmed, "confirmed"))
+        else:
+            st.info("No new row is confirmed by the rules.")
+        if doubtful:
+            st.subheader("Not confirmed: NOT added unless you tick them")
+            st.caption("The email alone does not show that these qualify. Open the release first.")
+            frames.append(grid(doubtful, "doubtful"))
+        edited = pd.concat(frames, ignore_index=True)
         chosen = []
         for _, rec in edited[edited["Include"]].iterrows():
             row = {k: rec[k] for k in engine.COLUMNS}
