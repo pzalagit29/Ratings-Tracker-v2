@@ -18,6 +18,8 @@ saved = st.file_uploader("3. Optional: saved rationale files (PDF or HTML), if a
 open_links = st.checkbox("Open the rationale links in the emails", value=True)
 
 if st.button("Process", type="primary", disabled=not (master and emails)):
+    step = st.empty()
+    step.info("Step 1: reading your tracker...")
     try:
         tracker = engine.Tracker(master.getvalue())
     except Exception as exc:
@@ -25,6 +27,7 @@ if st.button("Process", type="primary", disabled=not (master and emails)):
         st.stop()
     results, summary = [], []
     for f in emails:
+        step.info(f"Step 2: reading {f.name}...")
         try:
             agency, entries = engine.read_email(f.getvalue(), f.name)
         except Exception as exc:
@@ -35,6 +38,7 @@ if st.button("Process", type="primary", disabled=not (master and emails)):
         results += engine.screen(entries, tracker)
         summary.append({"Email": f.name, "Agency": agency, "Entries read": len(entries)})
 
+    step.info("Step 3: checking rationales...")
     documents = [(s.name, engine.document_text(s.getvalue(), s.name)) for s in saved or []]
     wanted = [r for r in results if r["status"] in (engine.ADD, engine.CHECK)]
     bar = st.progress(0.0, "Reading rationales")
@@ -54,6 +58,7 @@ if st.button("Process", type="primary", disabled=not (master and emails)):
                 r["reason"] += f" | Rationale not read: {problem or 'no matching text'}"
             bar.progress((i + 1) / len(wanted), "Reading rationales")
     bar.empty()
+    step.success("Finished. Results are below.")
     st.session_state.update(results=results, summary=summary, tracker=tracker)
 
 if "results" in st.session_state:

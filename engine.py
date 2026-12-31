@@ -4,6 +4,7 @@ import datetime as dt
 import io
 import re
 
+import compressed_rtf
 import extract_msg
 import openpyxl
 import requests
@@ -60,7 +61,68 @@ def downgrade_test(prev, new):
 
 
 # ---------------------------------------------------------------- email reading
+TOKEN = re.compile(rb"\\([a-z]+)(-?\d+)? ?|\\'([0-9a-fA-F]{2})|\\(.)|([{}])|[\r\n]+|([^\\{}\r\n]+)", re.S)
+SKIP = {b"fonttbl", b"colortbl", b"stylesheet", b"info", b"pict", b"object"}
+
+
+def _rtf_to_html(rtf):
+    """Pull the original HTML out of Outlook's RTF. Fast; the library's own method takes many seconds."""
+    out, stack = [], []
+    skip = hidden = star = False
+    uc, pending = 1, 0
+    for word, num, hexa, symbol, brace, text in (m.groups() for m in TOKEN.finditer(rtf)):
+        if brace == b"{":
+            stack.append((skip, hidden, uc))
+            star = False
+        elif brace == b"}":
+            if stack:
+                skip, hidden, uc = stack.pop()
+        elif symbol == b"*":
+            star = True
+        elif word:
+            if star:
+                star = False
+                if word != b"htmltag":
+                    skip = True
+            elif word in SKIP:
+                skip = True
+            elif word == b"htmlrtf":
+                hidden = num != b"0"
+            elif word == b"uc":
+                uc = int(num or 1)
+            elif not (skip or hidden):
+                if word == b"u" and num:
+                    out.append(chr(int(num) % 65536))
+                    pending = uc
+                elif word in (b"par", b"line"):
+                    out.append("\n")
+                elif word == b"tab":
+                    out.append("\t")
+        elif not (skip or hidden):
+            if hexa:
+                if pending:
+                    pending -= 1
+                else:
+                    out.append(bytes([int(hexa, 16)]).decode("cp1252", "replace"))
+            elif symbol in (b"{", b"}", b"\\"):
+                out.append(symbol.decode())
+            elif symbol == b"~":
+                out.append("\xa0")
+            elif text:
+                cut = min(pending, len(text))
+                pending -= cut
+                out.append(text[cut:].decode("cp1252", "replace"))
+    return "".join(out)
+
+
 def _html(msg):
+    stored = msg.getStream("__substg1.0_10130102")
+    if stored:
+        return stored.decode("utf-8", "replace")
+    if msg.compressedRtf:
+        html = _rtf_to_html(compressed_rtf.decompress(msg.compressedRtf))
+        if "<" in html:
+            return html
     h = msg.htmlBody
     return h.decode("utf-8", "replace") if isinstance(h, bytes) else (h or "")
 

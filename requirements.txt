@@ -6,3 +6,4 @@ beautifulsoup4
 lxml
 pypdf
 extract-msg
+compressed-rtf
